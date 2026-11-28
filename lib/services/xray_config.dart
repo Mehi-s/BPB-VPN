@@ -1078,7 +1078,7 @@ class XrayConfigBuilder {
       {
         'tag': 'tun',
         'protocol': 'tun',
-        'settings': {'name': 'xray0', 'MTU': device.mtu},
+        'settings': {'name': 'xray0', 'MTU': device.mtu, ..._desktopTun},
         'sniffing': sniffing,
       },
     {
@@ -1100,6 +1100,20 @@ class XrayConfigBuilder {
       'sniffing': sniffing,
     },
   ];
+
+  /// On Android the VpnService sets the interface address, routes, DNS and leak
+  /// protection; on desktop Xray's tun inbound does it itself, so it needs them.
+  /// `mtu` is the field Xray reads there (the `MTU` above is Android's).
+  Map<String, dynamic> get _desktopTun => !Platform.isWindows
+      ? const {}
+      : {
+          'mtu': device.mtu,
+          'gateway': const ['10.10.14.1/30', 'fd66:b9b:10:14::1/126'],
+          'dns': const ['10.10.14.2'],
+          'autoSystemRoutingTable': const ['0.0.0.0/0', '::/0'],
+          'autoSystemWfpBlockLeak': const ['all'],
+          'autoOutboundsInterface': 'auto',
+        };
 
   /// A leastPing balancer. Until the first pings are in (a few seconds after connecting) it
   /// picks nothing, so [fallback] takes its connections then: without one they'd take the default

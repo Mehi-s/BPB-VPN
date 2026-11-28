@@ -36,7 +36,36 @@ These are options to experiment with no guarantee. The best settings vary by ISP
 
 ## Platform
 
-The VPN is only supported on **Android** for now. Other platform builds will be released one by one.
+Android is the primary platform. The app also builds for **Windows (x64)**: it uses the same Flutter interface, and a bundled `bpb-core.exe` runs Xray, which creates the Wintun adapter with its routes, DNS and leak protection. Windows support is newer, so expect rough edges. Psiphon/Tor process exits and per-app proxying are Android-only for now; chain proxies work. The Windows app asks for administrator rights on launch, because creating the tunnel needs them.
+
+### Build the Windows app
+
+Windows binaries must be compiled on Windows (Visual Studio and Flutter). The **Release (Windows)** GitHub Actions workflow does the whole build: minifies the worker, fetches the Tor bridges and Xray geo data, builds `bpb-core.exe` with Go, builds the Flutter app, and uploads a zip. Run it from the Actions tab.
+
+To build locally on Windows, install Flutter 3.47.7, Go 1.27+, Node.js and Visual Studio 2022 with "Desktop development with C++", then from the repo root:
+
+```bash
+(cd worker && npm install && npm run minify)
+bash scripts/fetch_tor_bridges.sh
+bash scripts/fetch_geo.sh
+mkdir -p windows/data
+cp android/app/src/main/assets/geoip.dat \
+   android/app/src/main/assets/geosite.dat windows/data/
+# Wintun creates the TUN adapter; bpb-core.exe loads wintun.dll from its own folder.
+curl -fsSL -o wintun.zip https://www.wintun.net/builds/wintun-0.14.1.zip
+powershell -NoProfile -Command 'Expand-Archive wintun.zip -DestinationPath wintun -Force'
+cp wintun/wintun/bin/amd64/wintun.dll windows/data/
+(cd core && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 \
+  go build -trimpath -ldflags "-s -w" -o ../windows/data/bpb-core.exe ./cmd/bpb-core)
+flutter pub get
+flutter build windows --release
+out=build/windows/x64/runner/Release
+cp windows/data/bpb-core.exe windows/data/wintun.dll "$out/"
+mkdir -p "$out/data"
+cp windows/data/geoip.dat windows/data/geosite.dat "$out/data/"
+```
+
+Unzip the release and run `bpb.exe` (accept the administrator prompt). The engine, `wintun.dll` and its data must stay next to the executable.
 
 ## Open source
 
