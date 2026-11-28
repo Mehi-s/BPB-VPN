@@ -1,5 +1,9 @@
+import 'dart:ui' show AppExitResponse;
+
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import 'services/windows_bridge.dart';
 import 'state/app_state.dart';
 import 'ui/home_page.dart';
 import 'ui/setup_wizard.dart';
@@ -9,6 +13,16 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   final state = AppState();
   await state.init();
+  if (!kIsWeb && defaultTargetPlatform == TargetPlatform.windows) {
+    // Stops the native engine, and with it the TUN adapter and leak-protection
+    // filters, before the window closes. The binding keeps the listener alive.
+    AppLifecycleListener(
+      onExitRequested: () async {
+        await WindowsBridge.instance.shutdown();
+        return AppExitResponse.exit;
+      },
+    );
+  }
   runApp(BpbApp(state: state));
 }
 
