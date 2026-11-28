@@ -1,0 +1,133 @@
+# Builds the Windows x64 app and the native bpb-core.exe engine, then packages them
+# into a zip artifact. Run it manually from the Actions tab (or on a tag).
+#
+# Flutter desktop binaries can only be compiled on Windows with Visual Studio, so
+# this runs on windows-latest. The app asks for administrator rights at launch
+# (windows/runner/runner.exe.manifest), because creating the Wintun adapter and its
+# routes/DNS/WFP filters needs them.
+name: Release (Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      prerelease:
+        description: Mark the release as a pre-release
+        type: boolean
+        default: false
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version from pubspec.yaml
+        run: |
+          version=$(sed -n 's/^version: *\([^+]*\).*/\1/p' pubspec.yaml | tr -d '[:space:]')
+          if ! printf '%s' "$version" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::Could not read a x.y.z version from pubspec.yaml (got '$version')"
+            exit 1
+          fi
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "Building v$version for Windows"
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: core/go.mod
+          cache: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: lts/*
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.47.7
+          channel: stable
+          cache: true
+
+      - name: Minify worker
+        working-directory: worker
+        run: |
+          npm install --no-package-lock --no-audit --no-fund
+          npm run minify
+
+      - name: Tor bridges for the setup wizard
+        run: bash scripts/fetch_tor_bridges.sh
+
+      - name: Xray routing data (geoip.dat, geosite.dat)
+        run: |
+          bash scripts/fetch_geo.sh
+          mkdir -p windows/data
+          cp android/app/src/main/assets/geoip.dat \
+             android/app/src/main/assets/geosite.dat windows/data/
+          ls -la windows/data
+
+      - name: Wintun driver (creates the TUN adapter)
+        run: |
+          curl -fsSL --retry 3 -o wintun.zip https://www.wintun.net/builds/wintun-0.14.1.zip
+          echo "07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51  wintun.zip" | sha256sum -c -
+          powershell -NoProfile -Command 'Expand-Archive -Path wintun.zip -DestinationPath wintun -Force'
+          mkdir -p windows/data
+          cp wintun/wintun/bin/amd64/wintun.dll windows/data/wintun.dll
+          cp wintun/wintun/LICENSE.txt windows/data/wintun-LICENSE.txt
+          ls -la windows/data
+
+      - name: Build native engine (bpb-core.exe)
+        working-directory: core
+        env:
+          GOOS: windows
+          GOARCH: amd64
+          CGO_ENABLED: '0'
+        run: |
+          go build -trimpath -ldflags "-s -w -buildid=" -o ../windows/data/bpb-core.exe ./cmd/bpb-core
+          ls -la ../windows/data/bpb-core.exe
+
+      - run: flutter pub get --enforce-lockfile
+
+      - run: flutter test --no-pub
+
+      - name: Build Windows app
+        run: flutter build windows --release --no-pub
+
+      - name: Stage engine and data next to the app
+        run: |
+          OUT=build/windows/x64/runner/Release
+          cp windows/data/bpb-core.exe "$OUT/"
+          # wintun.dll is loaded from the application directory by bpb-core.exe.
+          cp windows/data/wintun.dll "$OUT/"
+          cp windows/data/wintun-LICENSE.txt "$OUT/"
+          mkdir -p "$OUT/data"
+          cp windows/data/geoip.dat windows/data/geosite.dat "$OUT/data/"
+          cp LICENSE "$OUT/"
+          ls -la "$OUT" "$OUT/data"
+
+      - name: Package
+        run: |
+          powershell -NoProfile -Command 'Compress-Archive -Path "build/windows/x64/runner/Release/*" -DestinationPath (Join-Path $env:GITHUB_WORKSPACE "BPB-$env:VERSION-windows-x64.zip") -Force'
+          ls -la "BPB-$VERSION-windows-x64.zip"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BPB-${{ env.VERSION }}-windows-x64
+          path: BPB-${{ env.VERSION }}-windows-x64.zip
+          if-no-files-found: error
+
+      - name: Attach to release (tags only)
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: BPB-${{ env.VERSION }}-windows-x64.zip
+          prerelease: ${{ inputs.prerelease || false }}
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

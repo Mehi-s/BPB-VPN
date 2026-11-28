@@ -47,3 +47,6 @@
 # Worker
 !/worker/worker.js
 !/worker/package.json
+
+# Windows desktop (Flutter runner; windows/.gitignore drops ephemeral/build files)
+!/windows/**

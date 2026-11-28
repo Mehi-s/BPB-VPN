@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:material_symbols_icons/symbols.dart';
@@ -10,6 +11,13 @@ import '../services/vpn_channel.dart';
 import '../state/app_state.dart';
 import 'chip_menu.dart';
 import 'prefs.dart';
+
+/// The camera QR scanner (mobile_scanner) has no Windows backend yet, so the
+/// scan actions are offered only where it works.
+bool get _canScanQr =>
+    !kIsWeb &&
+    (defaultTargetPlatform == TargetPlatform.android ||
+        defaultTargetPlatform == TargetPlatform.iOS);
 
 /// Settings → Chain proxies: the saved configs a connection can exit through (picked per
 /// connection type on the home page). Added from the clipboard, a QR code or a WireGuard file.
@@ -45,11 +53,12 @@ class ChainProxiesPage extends StatelessWidget {
               subtitle: const Text('v2ray links or WireGuard configs'),
               onTap: () => Navigator.of(context).pop('clipboard'),
             ),
-            ListTile(
-              leading: const Icon(Symbols.qr_code_rounded),
-              title: const Text('Scan QR code'),
-              onTap: () => Navigator.of(context).pop('qr'),
-            ),
+            if (_canScanQr)
+              ListTile(
+                leading: const Icon(Symbols.qr_code_rounded),
+                title: const Text('Scan QR code'),
+                onTap: () => Navigator.of(context).pop('qr'),
+              ),
             ListTile(
               leading: const Icon(Symbols.folder_rounded),
               title: const Text('Import WireGuard config file'),
