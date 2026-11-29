@@ -295,6 +295,8 @@ class WindowsBridge {
     required String remark,
     required int mtu,
     required bool proxyOnly,
+    required String perAppMode,
+    required List<String> apps,
     String? sshConfig,
     bool browserDialer = false,
     bool verifyConnection = false,
@@ -306,6 +308,8 @@ class WindowsBridge {
         'remark': remark,
         'mtu': mtu,
         'proxyOnly': proxyOnly,
+        'perAppMode': perAppMode,
+        'apps': apps,
         'sshConfig': sshConfig,
         'browserDialer': browserDialer,
         'verifyConnection': verifyConnection,
@@ -315,6 +319,19 @@ class WindowsBridge {
   }
 
   Future<void> stop() => _request('stop');
+
+  /// Running processes, one per executable name: {name, path, system}.
+  Future<List<Map<String, dynamic>>> listProcesses() async {
+    final list =
+        await _request(
+              'listProcesses',
+              null,
+              const Duration(seconds: 30),
+            )
+            as List? ??
+        const [];
+    return [for (final m in list) Map<String, dynamic>.from(m as Map)];
+  }
 
   Future<void> shutdown() async {
     if (_socket == null) return;
