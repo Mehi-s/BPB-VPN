@@ -74,11 +74,19 @@ class VpnChannel {
           'Pick another exit or use a chain proxy.',
         );
       }
+      if (perAppMode == 'include' && apps.isNotEmpty) {
+        throw UnsupportedError(
+          'Per-app include mode is not available on Windows yet; '
+          'use Exclude instead.',
+        );
+      }
       return WindowsBridge.instance.start(
         config: config,
         remark: remark,
         mtu: mtu,
         proxyOnly: proxyOnly,
+        perAppMode: perAppMode,
+        apps: apps,
         sshConfig: sshConfig,
         browserDialer: browserDialer,
         verifyConnection: verifyConnection,
@@ -353,8 +361,29 @@ class VpnChannel {
     );
   }
 
+  /// "chrome.exe" -> "Chrome": the process name is the Windows identifier.
+  static String _windowsProcessLabel(String name) {
+    final base = name.toLowerCase().endsWith('.exe')
+        ? name.substring(0, name.length - 4)
+        : name;
+    if (base.isEmpty) return name;
+    return base[0].toUpperCase() + base.substring(1);
+  }
+
   static Future<List<InstalledApp>> installedApps() async {
-    if (_isWindows) return const [];
+    if (_isWindows) {
+      final list = await WindowsBridge.instance.listProcesses();
+      return [
+        for (final m in list)
+          if ((m['name'] as String? ?? '').isNotEmpty)
+            InstalledApp(
+              m['name'] as String,
+              _windowsProcessLabel(m['name'] as String),
+              m['system'] as bool? ?? false,
+              null,
+            ),
+      ];
+    }
     final list =
         await _methods.invokeListMethod<Map>('installedApps') ?? const [];
     return list

@@ -181,6 +181,15 @@ func (s *server) dispatch(method string, params json.RawMessage) (any, error) {
 		return nil, nil
 	case "state":
 		return s.stateSnapshot(), nil
+	case "listProcesses":
+		list, err := listProcesses()
+		if err != nil {
+			return nil, err
+		}
+		if list == nil {
+			list = []processInfo{}
+		}
+		return list, nil
 	case "traffic":
 		return s.trafficSnapshot(), nil
 	case "measureDelay":
@@ -286,13 +295,15 @@ func scanControl(msg string) error {
 // --- start / stop ---
 
 type startParams struct {
-	Config           string `json:"config"`
-	Remark           string `json:"remark"`
-	MTU              int    `json:"mtu"`
-	ProxyOnly        bool   `json:"proxyOnly"`
-	SSHConfig        string `json:"sshConfig"`
-	BrowserDialer    bool   `json:"browserDialer"`
-	VerifyConnection bool   `json:"verifyConnection"`
+	Config           string   `json:"config"`
+	Remark           string   `json:"remark"`
+	MTU              int      `json:"mtu"`
+	ProxyOnly        bool     `json:"proxyOnly"`
+	PerAppMode       string   `json:"perAppMode"`
+	Apps             []string `json:"apps"`
+	SSHConfig        string   `json:"sshConfig"`
+	BrowserDialer    bool     `json:"browserDialer"`
+	VerifyConnection bool     `json:"verifyConnection"`
 }
 
 func (s *server) start(p startParams) error {
@@ -320,7 +331,20 @@ func (s *server) start(p startParams) error {
 		return errors.New(msg)
 	}
 
+	if p.PerAppMode == "include" && len(p.Apps) > 0 {
+		msg := "Per-app include mode is not available on Windows yet; use Exclude."
+		s.setState("disconnected", &msg)
+		return errors.New(msg)
+	}
+
 	config, err := s.prepareConfig(p.Config)
+	if err != nil {
+		msg := err.Error()
+		s.setState("disconnected", &msg)
+		return err
+	}
+
+	config, err = applyPerApp(config, p.PerAppMode, p.Apps)
 	if err != nil {
 		msg := err.Error()
 		s.setState("disconnected", &msg)
